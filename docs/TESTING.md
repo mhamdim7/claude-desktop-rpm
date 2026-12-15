@@ -5,11 +5,12 @@ Run the automated test first, then the manual checks that need a real desktop. T
 ## Automated
 
 ```bash
-shellcheck claude-desktop-rpm.sh tests/*.sh
+shellcheck claude-desktop-rpm.sh claude-desktop-dnf.sh tests/*.sh
 tests/mock-repo.sh
 tests/e2e.sh
 tests/guidelines.sh
 tests/sandbox.sh   # needs podman; SKIP_COWORK=1 skips the QEMU download
+tests/dnf.sh       # needs podman: dnf mode in a Fedora container running systemd
 ```
 
 `tests/guidelines.sh` reads the repo and checks it against Fedora's rules: the [Fedora Magazine writing guidelines](https://docs.fedoraproject.org/en-US/fedora-magazine/writing-guidelines/), the [AI-Assisted Contributions Policy](https://docs.fedoraproject.org/en-US/council/policy/ai-contribution-policy/) and what the Magazine editors asked for in the [article proposal](https://discussion.fedoraproject.org/t/205949). It checks that:
@@ -30,6 +31,24 @@ tests/sandbox.sh   # needs podman; SKIP_COWORK=1 skips the QEMU download
 - [ ] `cowork` installs only packages from Fedora's repos, leaves `rpm -V edk2-ovmf` clean, writes the `vhost_vsock` file and adds the `kvm` group
 - [ ] `cowork` restores `edk2-ovmf`'s links when an older release replaced them
 - [ ] `links` refuses without `xdg-utils` and writes nothing, then writes one root-owned `/usr/local/bin/xdg-open` that no package owns, runs again cleanly, and leaves an `xdg-open` or a symlink it did not write alone
+
+For dnf mode, `tests/guidelines.sh` also checks that:
+
+- [ ] `claude-desktop-dnf.sh` runs exactly the reviewed list of sudo commands, only in `setup` and `remove`, its dnf installs skip optional extras, and they write only the named paths
+- [ ] the repository is a local folder with `gpgcheck=1`, the builder runs as its own account and never as root, and the service keeps its lockdown options
+- [ ] the only download is the verified package from Anthropic's repository, and the spec keeps Anthropic's files from being stripped or rewritten
+
+`tests/dnf.sh` boots a fresh Fedora container with systemd and runs dnf mode as a normal user with sudo. It checks that:
+
+- [ ] `setup` builds through the real service and timer (both pass `systemd-analyze verify`), installs `claude-desktop` with signature checking on, adds no optional extras (weak dependencies), and `rpm -V` is clean
+- [ ] `status` shows the built and installed version
+- [ ] the build account is a system account with no shell, owns the repository and its 0700 key folder, and the build space is private and empty after a build; your user can query the repository without sudo but can't write it or read the key
+- [ ] every file and file mode under `/usr/lib/claude-desktop` matches Anthropic's `.deb`, and `chrome-sandbox` is root-owned and setuid as shipped
+- [ ] the launcher has the dark mode, link and GNOME shortcut fixes, and the menu entry, search provider, file types and AppStream entry are in place
+- [ ] running the service again with the same version changes nothing, and an index older than the last build fails the service with a clear reason and leaves the repository untouched
+- [ ] a newer build arrives with `dnf upgrade`, the old version's files go, and the repository keeps the newest two packages
+- [ ] a `.deb` with files outside `/usr`, a file name RPM would read as a pattern, or a version RPM can't hold is refused
+- [ ] `remove` takes away the package, the units, the repository file and folder, the builder, the account and rpm's trust in the key
 
 `tests/mock-repo.sh` serves a fake repository on 127.0.0.1 and runs full installs into temporary folders. It checks that clean repositories install with either `InRelease` or `Release` plus `Release.gpg`. Both formats refuse a signature from a second key in `key.asc`, a bad signature, an expired index, a missing `Valid-Until`, a tampered `Packages`, a tampered `.deb`, an odd package path, and an older version. It also checks that a missing pinned key is refused, a missing `Release` or `Release.gpg` stops the fallback, and neither a bad `InRelease` signature nor an HTTP 500 triggers the fallback. `self-update` installs a script matching its `SHA256SUMS` but refuses a wrong checksum or a checksum line for another file.
 
@@ -77,6 +96,12 @@ CI runs the same script on every push and every Monday.
 - [ ] `profile add work`, open "Claude (work)", sign in with a second account: both windows stay open, each keeps its own chats after a restart, and a sign-in started from the browser lands in the right window
 - [ ] with two profiles open, the Quick Entry hotkey still opens one of them and no error or repeated shortcut dialog appears
 - [ ] after `uninstall`, a `.mcpb` file no longer opens with Claude
+
+dnf mode, on Fedora with a desktop:
+
+- [ ] `./claude-desktop-dnf.sh setup` finishes, Claude opens from the app menu, and sign-in completes
+- [ ] after a new Anthropic release, `./claude-desktop-dnf.sh status` shows it built within 6 hours, and GNOME Software lists the update with your other updates
+- [ ] `./claude-desktop-dnf.sh remove` leaves `~/.config/Claude` in place, and `claude-desktop-rpm install` works again afterward
 
 On openSUSE Tumbleweed (no CI; Leap is untested, only its package names were checked in a Leap 16.0 container):
 

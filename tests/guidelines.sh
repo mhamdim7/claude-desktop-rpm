@@ -20,7 +20,7 @@ none() { local what=$1 pat=$2; shift 2; local hits; hits=$(grep -nIE "$pat" "$@"
 echo "== system changes (Magazine: leave packaged files alone, prefer official packages)"
 # Every line that runs sudo, wherever on the line (after |, &&, ;, then, ...), as "N:line".
 # Comments and quoted text are ignored, so a log message that prints a sudo command for the user isn't counted.
-sudo_cmds() { awk '/^[ \t]*#/ { next } { s = $0; gsub(/"[^"]*"/, "\"\"", s); if (s ~ /(^|[;&|({]|then|do|else)[ \t]*sudo /) print NR ":" $0 }' "${1:--}"; }
+sudo_cmds() { awk '/^[ \t]*#/ { next } { s = $0; gsub(/"[^"]*"/, "\"\"", s); if (s ~ /(^|[;&|({!]|then|do|else)[ \t]*sudo /) print NR ":" $0 }' "${1:--}"; }
 shown() { [ -z "$1" ] || echo "${1//$'\n'/$'\n'        }" | sed '1s/^/        /' >&2; test -z "$1"; }
 # Two exceptions, each named line by line, and each must be the whole line. /usr/local/bin/xdg-open:
 # no package owns /usr/local, and newer app builds trust only root-owned folders on PATH (see
@@ -44,6 +44,56 @@ check "the app install never runs sudo (only cmd_cowork and cmd_links do)" \
 check "refuses to run as root" grep -q 'id -u)" -ne 0 ] || die' "$SCRIPT"
 check "only contacts downloads.claude.ai and this repo's own releases (self-update)" \
   bash -c '! grep -oE "https?://[^\" ]+" "$1" | grep -vE "^https://downloads\.claude\.ai(/|$)|^https://github\.com/ajithakdev/claude-desktop-rpm/releases/latest/download$"' _ "$SCRIPT"
+
+echo "== dnf mode (opt-in): every system change is named, the repository stays local and signed"
+DNF=claude-desktop-dnf.sh
+# Everything dnf mode runs with sudo, in order. A new or changed sudo line fails here until
+# it is reviewed and added. setup: build tools from Fedora, the build account, the builder,
+# the units, the local repository and its key, the package. remove: the same, undone.
+# dnf installs skip optional extras (weak dependencies), which can change system settings.
+dnf_sudo=$(cat <<'EOF'
+sudo dnf install -y --setopt=install_weak_deps=False rpm-build rpm-sign createrepo_c curl gnupg2 binutils tar
+sudo install -D -m 644 "$tmp/sysusers" "$SYSUSERS_FILE"
+sudo systemd-sysusers "$SYSUSERS_FILE"
+sudo install -D -m 755 "$DNF_SELF" "$LIBEXEC/claude-desktop-dnf.sh"
+sudo install -D -m 755 "$DNF_HERE/claude-desktop-rpm.sh" "$LIBEXEC/claude-desktop-rpm.sh"
+sudo install -m 644 "$tmp/$NAME.service" "$tmp/$NAME.timer" "$SYSTEMD_DIR/"
+sudo systemctl daemon-reload
+sudo systemctl enable -q --now "$NAME.timer"
+sudo systemctl start "$NAME.service" || die "the build failed; see: journalctl -u $NAME"
+sudo install -m 644 "$tmp/repo" "$REPO_FILE"
+sudo rpmkeys --import "$REPO_DIR/$PUBKEY_NAME"
+sudo dnf install -y --setopt=install_weak_deps=False claude-desktop
+sudo systemctl disable -q --now "$NAME.timer" 2>/dev/null || true
+sudo rm -f "$SYSTEMD_DIR/$NAME.service" "$SYSTEMD_DIR/$NAME.timer" "$REPO_FILE"
+sudo systemctl daemon-reload
+sudo rm -rf "$LIBEXEC"
+sudo dnf remove -y claude-desktop
+if [ -n "$fpr" ] && ! sudo rpmkeys --delete "$fpr" >/dev/null 2>&1; then
+if [ -n "$keyid" ]; then sudo rpm -e "$keyid"; fi
+sudo rm -rf "$STATE" "$WORK_ROOT"
+if getent passwd "$NAME" >/dev/null; then sudo userdel "$NAME"; fi
+sudo rm -f "$SYSUSERS_FILE"
+EOF
+)
+check "dnf mode runs exactly the reviewed sudo commands" \
+  diff <(echo "$dnf_sudo") <(sudo_cmds "$DNF" | cut -d: -f2- | sed 's/^[ \t]*//')
+check "only setup and remove run sudo" shown "$(sed '/^cmd_setup() {/,/^}/d; /^cmd_remove() {/,/^}/d' "$DNF" | sudo_cmds)"
+check "those commands write only these paths" test "$(grep -E '^(NAME|STATE|WORK_ROOT|LIBEXEC|SYSTEMD_DIR|SYSUSERS_FILE|REPO_FILE)=' "$DNF" | sed 's/[ \t]*#.*//')" = \
+  "$(printf '%s\n' 'NAME=claude-desktop-dnf' 'STATE=/var/lib/$NAME' 'WORK_ROOT=/var/cache/$NAME' 'LIBEXEC=/usr/local/libexec/$NAME' \
+     'SYSTEMD_DIR=/etc/systemd/system' 'SYSUSERS_FILE=/etc/sysusers.d/$NAME.conf' 'REPO_FILE=/etc/yum.repos.d/claude-desktop-local.repo')"
+check "the repository is a local folder with package signature checks on" \
+  bash -c 'src=$(sed -n "/^repo_file() {/,/^}/p" "$1"); grep -qx "baseurl=file://\$REPO_DIR" <<< "$src" && grep -qx "gpgcheck=1" <<< "$src" && grep -qx "gpgkey=file://\$REPO_DIR/\$PUBKEY_NAME" <<< "$src" && ! grep -q "https\?://" <<< "$src"' _ "$DNF"
+check "the builder runs as its own account, never root" \
+  bash -c 'grep -qx "User=\$NAME" "$1" && ! grep -qiE "^User=(root|0)$" "$1" && grep -q "^source \"\$DNF_HERE/claude-desktop-rpm.sh\"" "$1"' _ "$DNF"
+check "the build service is locked down" \
+  bash -c 'for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes CapabilityBoundingSet=; do grep -qx "$o" "$1" || exit 1; done' _ "$DNF"
+# Lines that run curl (at the start of a command), not the word in a package list.
+curl_runs=$(grep -E '(^|[;&|(])[[:space:]]*curl ' "$DNF")
+check "dnf mode downloads only the verified package (one curl, from Anthropic's repository)" \
+  test "$(grep -c . <<< "$curl_runs")" = 1 -a "$(grep -c '"\$REPO/\$file"$' <<< "$curl_runs")" = 1
+check "Anthropic's files go into the package unmodified (no stripping or rewriting)" \
+  bash -c 'for m in "%global __os_install_post %{nil}" "%global __brp_mangle_shebangs %{nil}" "%global debug_package %{nil}" "AutoReqProv: no"; do grep -qxF "$m" "$1" || exit 1; done' _ "$DNF"
 
 echo "== licensing and disclosure (Fedora AI policy, editors' requests)"
 check "LICENSE is MIT" grep -q '^MIT License' LICENSE

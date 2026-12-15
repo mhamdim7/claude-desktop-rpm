@@ -102,6 +102,20 @@ Every link for the Claude Desktop Fedora installer, what it is for, and how to r
 | `/etc/modules-load.d/vhost_vsock.conf` | Written by `cowork` only (sudo). It also installs packages and adds you to the `kvm` group; on Fedora nothing under `/usr` is changed. |
 | `/usr/share/OVMF/OVMF_CODE.fd`, `/usr/share/OVMF/OVMF_VARS.fd` | openSUSE only: `cowork` (sudo) links them to the firmware in `/usr/share/qemu`, because the app looks for its firmware only in `/usr/share/OVMF`. It leaves files or links it didn't make alone. Remove with `sudo rm /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd && sudo rmdir /usr/share/OVMF` |
 
+dnf mode (`claude-desktop-dnf.sh setup`) writes these instead of the `~/.local` files; `remove` takes them all away:
+
+| Path | What |
+| --- | --- |
+| `/usr/lib/claude-desktop/`, `/usr/bin/claude-desktop`, `/usr/share/...` | The `claude-desktop` package: the app, unmodified, with the launcher, menu entry, icons, file types, search provider and AppStream entry. `rpm -ql claude-desktop` lists every file |
+| `/usr/libexec/claude-desktop-dnf/xdg-open` | In the package: opens links from Claude without Claude's `CHROME_DESKTOP` |
+| `/usr/local/libexec/claude-desktop-dnf/` | Root-owned copies of the two scripts the service runs |
+| `/etc/systemd/system/claude-desktop-dnf.{service,timer}` | The build service and its 6-hour timer |
+| `/etc/sysusers.d/claude-desktop-dnf.conf` | The `claude-desktop-dnf` system account |
+| `/var/lib/claude-desktop-dnf/repo/` | The local repository and its public key |
+| `/var/lib/claude-desktop-dnf/signing-key/` | The signing key (mode 0700, the build account only) |
+| `/var/cache/claude-desktop-dnf/` | Build space, empty between builds |
+| `/etc/yum.repos.d/claude-desktop-local.repo` | Tells dnf about the local repository, with signature checks on |
+
 ## When something goes wrong
 
 | Problem | Fix |

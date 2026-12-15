@@ -18,6 +18,21 @@ The app installs into your home directory and runs without root; the script refu
 
 The daily update timer installs new versions without asking, after the same checks. Turn it off with `claude-desktop-rpm auto-update off`.
 
+## dnf mode
+
+`claude-desktop-dnf.sh` is opt-in. It runs the same five checks, then builds an RPM and signs it with a key made on your computer. dnf installs that package as root, so the repository and the key are guarded:
+
+1. A system service builds as its own account, `claude-desktop-dnf`, which has no shell. Only that account can write the repository in `/var/lib/claude-desktop-dnf/repo` or read the signing key in `/var/lib/claude-desktop-dnf/signing-key` (mode 0700). A program running as you can't add a package that dnf would trust.
+2. The service runs with `NoNewPrivileges`, a read-only system (`ProtectSystem=strict`), no access to home folders, no capabilities and its own `/tmp`.
+3. dnf checks each package's signature against that key (`gpgcheck=1`). `setup` adds the key to rpm, and `remove` deletes it.
+4. Each package is signed, then checked against the published public key alone, before it enters the repository.
+5. A version older than the last build is refused, so a replayed index can't roll the package back (`build --force`, run by hand, overrides).
+6. A `.deb` with files outside `/usr`, or with file names RPM would read as patterns, stops the build.
+7. The package isn't stripped or rewritten. `tests/dnf.sh` compares every installed file and file mode with the `.deb`.
+8. `setup` installs the build tools and the package without optional extras (dnf's weak dependencies). One of rpm-build's, `yama-ptrace-enable`, would turn off the kernel's ptrace protection for the whole system.
+
+The trade-off: the app is installed system-wide by root, as Anthropic's `.deb` is on Debian. That includes `chrome-sandbox` with its setuid bit, Chromium's fallback sandbox. `tests/guidelines.sh` lists every command dnf mode runs with sudo, and fails on any it doesn't list.
+
 ## Supported versions
 
 Only the latest release gets fixes.

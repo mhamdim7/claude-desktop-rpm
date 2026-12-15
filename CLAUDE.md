@@ -3,6 +3,7 @@
 Every link and how-to is in [RESOURCES-AND-GUIDE.md](RESOURCES-AND-GUIDE.md).
 
 - One Bash script, `claude-desktop-rpm.sh`. CI runs ShellCheck, `tests/mock-repo.sh` (offline attack tests against a fake repo), `tests/e2e.sh` (real install into a temp prefix via `CLAUDE_DESKTOP_PREFIX`), `tests/guidelines.sh` (Fedora packaging, licensing and writing rules) and `tests/sandbox.sh` (fresh Fedora 44 container, install to uninstall plus cowork).
+- dnf mode lives in `claude-desktop-dnf.sh`. It sources the main script for the download and checks, and changes nothing in it. Its tests are `tests/dnf.sh` (Fedora container running systemd), plus a dnf mode section in `tests/guidelines.sh` that lists every sudo command it runs. Hostile-package cases for its own checks go in `tests/dnf.sh`, because the CI image has no rpmbuild.
 - Never patch Anthropic's app files; fixes go in the generated launcher (`write_launcher`), desktop entry or system setup.
 - Extend `tests/e2e.sh` and `docs/TESTING.md` with every new command.
 - Review PRs with [docs/REVIEW.md](docs/REVIEW.md): the full check table for outside contributors, the Pre-merge checklist for all.

@@ -89,6 +89,30 @@ Tested on Fedora 44 and 45 Workstation (GNOME, x86_64), and from install to unin
 | `version` | Print the installed version. |
 | `uninstall` | Remove everything it added. Chats and sign-in stay. |
 
+## Updates through dnf (optional)
+
+Prefer Claude to update with the rest of your system? dnf mode turns each verified `.deb` into a signed RPM in a repository on your own computer. Claude updates then come with `sudo dnf upgrade` and GNOME Software, like any other package. Run it from a clone of this repo:
+
+```bash
+git clone https://github.com/mhamdim7/claude-desktop-rpm.git
+cd claude-desktop-rpm && ./claude-desktop-dnf.sh setup
+```
+
+| Command | What it does |
+| --- | --- |
+| `setup` | Installs `rpm-build`, `rpm-sign` and `createrepo_c` from Fedora, creates the `claude-desktop-dnf` system account and service, builds the first package, adds the local repository and its key to dnf, and installs `claude-desktop` (uses sudo). After a `git pull`, run it again to update the builder. |
+| `status` | Shows the built and installed versions and the next check. |
+| `remove` | Removes the package, repository, key, service and account (uses sudo). Chats and sign-in stay. |
+
+How it differs from the default install:
+
+- Every 6 hours, a system service runs the same download and checks as `install`. It builds an RPM with Anthropic's files unmodified plus the same launcher fixes, and signs it with a key made on your computer. Nothing is uploaded or shared.
+- The service builds as its own account, and only that account can write the repository or read the key. A program running as you can't slip in a package that dnf would install as root. [SECURITY.md](SECURITY.md#dnf-mode) has the details.
+- The app lives in `/usr/lib/claude-desktop`, for every user on the computer, and `rpm -V claude-desktop` checks it. Anthropic's `chrome-sandbox` keeps the setuid bit the `.deb` gives it.
+- Updates arrive with your other system updates. GNOME Software installs them when you restart. With `dnf upgrade`, quit Claude first, or restart it afterward.
+- `cowork` and `links` work the same: run them from the clone, for example `./claude-desktop-rpm.sh cowork`. Profiles need the default install.
+- To switch from the default install, run `setup`, quit Claude (tray icon > Quit), run `claude-desktop-rpm uninstall`, and open Claude again. Your chats and sign-in stay.
+
 ## What it changes on your system
 
 | Area | What happens |

@@ -4,6 +4,9 @@ All notable changes to claude-desktop-rpm. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+- dnf mode, in `claude-desktop-dnf.sh`. `setup` builds a signed RPM from Anthropic's verified `.deb` into a repository on your computer, so Claude updates come with `dnf upgrade` and GNOME Software like any other package. A locked-down system service under its own account checks for new releases every 6 hours. Only that account can write the repository or use the signing key, which never leaves the computer. The app's files are unmodified. `status` shows the built and installed versions, and `remove` undoes all of it. It is opt-in, and the default `~/.local` install is unchanged.
+
 ## [1.4.0] - 2026-12-05
 
 ### Added
