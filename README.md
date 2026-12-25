@@ -37,7 +37,7 @@ chmod +x claude-desktop-rpm.sh && ./claude-desktop-rpm.sh install
 On openSUSE Tumbleweed, use this in place of the `dnf` line:
 
 ```bash
-sudo zypper install curl gpg2 binutils tar
+sudo zypper install curl gpg2 gawk binutils tar
 ```
 
 Run it as your normal user; it refuses to run as root. Open **Claude** from the app menu and sign in. The script copies itself to `~/.local/bin/claude-desktop-rpm`, so every later command works from any folder.
@@ -81,7 +81,7 @@ Tested on Fedora 44 and 45 Workstation (GNOME, x86_64), and from install to unin
 | `install`, `update` | Install the newest version. Does nothing if you're current. |
 | `update --force` | Reinstall the current version, or accept an older one. |
 | `auto-update on`, `off` | Turn the daily update check on or off. No argument shows its state. |
-| `doctor` | Check everything and print fixes. |
+| `doctor`, `doctor --report` | Check everything and print fixes. `--report` prints it all as one block to paste into a bug report. |
 | `cowork` | Set up Cowork (uses sudo). |
 | `links` | Put a small `xdg-open` in `/usr/local/bin` (uses sudo), so a browser Claude starts does not pose as Claude and sign-in completes. |
 | `profile add NAME`, `remove NAME` | A second account, open side by side: adds "Claude (NAME)" to the app menu with its own sign-in and chats. `profile` alone lists them. |
@@ -135,7 +135,7 @@ flowchart LR
     E -. daily timer .-> A
 ```
 
-1. Download Anthropic's signing key and repository metadata from `downloads.claude.ai`. Use `InRelease` if present, or `Release` plus `Release.gpg` if `InRelease` returns HTTP 404.
+1. Download Anthropic's signing key and repository metadata from `downloads.claude.ai`. Use `InRelease` if present, or `Release` plus `Release.gpg` if `InRelease` returns HTTP 404 or its signature doesn't verify. If that pair doesn't match, the script fetches it again, up to 3 times.
 2. Check the key's fingerprint against the one pinned in the script, verify the metadata signature with that key, and check the signed `Valid-Until` date.
 3. Download the package list, compare its SHA256 with the index, and read the newest version from it. The package path must look like Anthropic's, and a version older than the installed one is refused unless you pass `--force`.
 4. Download the `.deb` and compare its SHA256 with the package list.
@@ -160,7 +160,7 @@ Pick this one if you want Anthropic's exact build with no extra signing key on y
 <details>
 <summary><b>Is this official?</b></summary>
 <br />
-No. The app is Anthropic's official Linux build; the installer is a community project, not affiliated with Anthropic. Anthropic supports only Debian and Ubuntu for now and <a href="https://code.claude.com/docs/en/desktop-linux">says other distributions are coming</a>.
+No. The app is Anthropic's official Linux build; the installer is a community project, not affiliated with Anthropic. Anthropic <a href="https://code.claude.com/docs/en/desktop-linux">supports only Debian-based distributions today</a>.
 </details>
 
 <details>
@@ -221,6 +221,14 @@ These people found bugs, tested on other desktops or reviewed the project, and i
     <td align="center" valign="top" width="150"><a href="https://discussion.fedoraproject.org/u/thephatlee"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-thephatlee.svg" width="72" height="72" alt="Marko Jokinen" /></a><br /><a href="https://discussion.fedoraproject.org/u/thephatlee"><sub><b>Marko Jokinen</b></sub></a><br /><sub>Signature check <a href="https://github.com/ajithakdev/claude-desktop-rpm/issues/7">#7</a></sub></td>
     <td align="center" valign="top" width="150"><a href="https://github.com/martinmilani"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-martinmilani.svg" width="72" height="72" alt="Martin Milani" /></a><br /><a href="https://github.com/martinmilani"><sub><b>Martin Milani</b></sub></a><br /><sub>InRelease 404 report <a href="https://github.com/ajithakdev/claude-desktop-rpm/issues/35">#35</a></sub></td>
     <td align="center" valign="top" width="150"><a href="https://github.com/suiahae"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-suiahae.svg" width="72" height="72" alt="suiahae" /></a><br /><a href="https://github.com/suiahae"><sub><b>suiahae</b></sub></a><br /><sub>Release.gpg fix <a href="https://github.com/ajithakdev/claude-desktop-rpm/pull/36">#36</a></sub></td>
+    <td align="center" valign="top" width="150"><a href="https://github.com/dmaglio"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-dmaglio.svg" width="72" height="72" alt="dmaglio" /></a><br /><a href="https://github.com/dmaglio"><sub><b>dmaglio</b></sub></a><br /><sub>BAD InRelease report <a href="https://github.com/ajithakdev/claude-desktop-rpm/issues/49">#49</a></sub></td>
+    <td align="center" valign="top" width="150"><a href="https://github.com/agusprayogi02"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-agusprayogi02.svg" width="72" height="72" alt="Agus Prayogi" /></a><br /><a href="https://github.com/agusprayogi02"><sub><b>Agus Prayogi</b></sub></a><br /><sub>BAD InRelease fix <a href="https://github.com/ajithakdev/claude-desktop-rpm/pull/48">#48</a></sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="150"><a href="https://github.com/csp-andreasglashauser"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-csp-andreasglashauser.svg" width="72" height="72" alt="Andreas Glashauser" /></a><br /><a href="https://github.com/csp-andreasglashauser"><sub><b>Andreas Glashauser</b></sub></a><br /><sub>Keyring fix for sway <a href="https://github.com/ajithakdev/claude-desktop-rpm/pull/46">#46</a></sub></td>
+    <td align="center" valign="top" width="150"><a href="https://github.com/NginxL"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-NginxL.svg" width="72" height="72" alt="NginxL" /></a><br /><a href="https://github.com/NginxL"><sub><b>NginxL</b></sub></a><br /><sub>openSUSE gawk fix <a href="https://github.com/ajithakdev/claude-desktop-rpm/pull/42">#42</a></sub></td>
+    <td align="center" valign="top" width="150"><a href="https://github.com/jh-cmd-project"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-jh-cmd-project.svg" width="72" height="72" alt="jh-cmd-project" /></a><br /><a href="https://github.com/jh-cmd-project"><sub><b>jh-cmd-project</b></sub></a><br /><sub>Proxy and firewall guide <a href="https://github.com/ajithakdev/claude-desktop-rpm/pull/56">#56</a></sub></td>
+    <td align="center" valign="top" width="150"><a href="https://github.com/MchMichael"><img src="https://raw.githubusercontent.com/ajithakdev/claude-desktop-rpm/stats/avatar-MchMichael.svg" width="72" height="72" alt="MchMichael" /></a><br /><a href="https://github.com/MchMichael"><sub><b>MchMichael</b></sub></a><br /><sub>KWallet report <a href="https://github.com/ajithakdev/claude-desktop-rpm/issues/47">#47</a></sub></td>
   </tr>
 </table>
 
@@ -235,6 +243,8 @@ These people found bugs, tested on other desktops or reviewed the project, and i
 </table>
 
 For [#35](https://github.com/ajithakdev/claude-desktop-rpm/issues/35), thanks also to [suwardhana](https://github.com/suwardhana) for reviewing the fix, [agusprayogi02](https://github.com/agusprayogi02) for a second fix in [#37](https://github.com/ajithakdev/claude-desktop-rpm/pull/37), and [eslam793](https://github.com/eslam793), [starquake](https://github.com/starquake), [zwakrim1190](https://github.com/zwakrim1190), [danmilon](https://github.com/danmilon), [qiou](https://github.com/qiou), [tanguy-c](https://github.com/tanguy-c) and [INeDiA](https://github.com/INeDiA) for confirming the bug and the fix.
+
+For [#49](https://github.com/ajithakdev/claude-desktop-rpm/issues/49), thanks also to [walkafwalka](https://github.com/walkafwalka) for a second fix in [#51](https://github.com/ajithakdev/claude-desktop-rpm/pull/51), and [krishna-creatium](https://github.com/krishna-creatium) and [oomoto1124](https://github.com/oomoto1124) for confirming the bug.
 
 Thanks also to the free services this project runs on: [GitHub](https://github.com) for hosting, CI and releases, [Shields.io](https://shields.io) for the badges, and [Fedora Discussion](https://discussion.fedoraproject.org) for the place to ask.
 

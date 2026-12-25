@@ -41,8 +41,8 @@ distro() {
   case "$id" in opensuse-tumbleweed|opensuse-leap) echo suse ;; *) echo fedora ;; esac
 }
 DISTRO=$(distro)
-PKG=dnf; GPG_PKG=gnupg2; OVMF_PKG=edk2-ovmf
-if [ "$DISTRO" = suse ]; then PKG=zypper; GPG_PKG=gpg2; OVMF_PKG=qemu-ovmf-x86_64; fi
+PKG=dnf; GPG_PKG=gnupg2; OVMF_PKG=edk2-ovmf; KWALLET_PKG=kf6-kwallet
+if [ "$DISTRO" = suse ]; then PKG=zypper; GPG_PKG=gpg2; OVMF_PKG=qemu-ovmf-x86_64; KWALLET_PKG=kwalletd6; fi
 # openSUSE's qemu-ovmf-x86_64 ships the plain 4 MB firmware (no enrolled keys, no SMM) here.
 SUSE_OVMF_CODE=/usr/share/qemu/ovmf-x86_64-4m-code.bin
 SUSE_OVMF_VARS=/usr/share/qemu/ovmf-x86_64-4m-vars.bin
@@ -56,7 +56,7 @@ notify() { command -v notify-send >/dev/null || return 0; notify-send -a Claude 
 need() {
   local missing=()
   for c in "$@"; do command -v "$c" >/dev/null || missing+=("$c"); done
-  [ ${#missing[@]} -eq 0 ] || die "missing tools: ${missing[*]} (try: sudo $PKG install curl $GPG_PKG binutils tar coreutils)"
+  [ ${#missing[@]} -eq 0 ] || die "missing tools: ${missing[*]} (try: sudo $PKG install curl $GPG_PKG gawk binutils tar coreutils)"
 }
 
 installed_version() { cat "$VERSION_FILE" 2>/dev/null || echo none; }
@@ -89,16 +89,35 @@ verify_detached_release() {
   verify_release_signer "$status" Release
 }
 
+# Download Release and Release.gpg into $1 and verify them.
+fetch_detached_release() {
+  local work=$1 base=$REPO/dists/stable try why
+  # Anthropic uploads the two files one after the other, so a download in between gets a pair that
+  # doesn't match. Fetch both again; every try gets the full check. verify runs with set -e off here.
+  for try in 1 2 3; do
+    [ "$try" = 1 ] || sleep 3
+    curl "${CURL_OPTS[@]}" -fsSLo "$work/Release" "$base/Release" || die "could not download Release"
+    curl "${CURL_OPTS[@]}" -fsSLo "$work/Release.gpg" "$base/Release.gpg" || die "could not download Release.gpg"
+    if why=$( (verify_detached_release "$work/Release.gpg" "$work/Release") 2>&1 ); then return; fi
+  done
+  die "${why##*error: } (3 tries; if Anthropic is publishing an update right now, try again in a few minutes)"
+}
+
 # Leave a verified Release file in $1, regardless of how the signature was published.
 fetch_release() {
-  local work=$1 base=$REPO/dists/stable http rc=0
+  local work=$1 base=$REPO/dists/stable http rc=0 why why2
   http=$(curl "${CURL_OPTS[@]}" -fsLo "$work/InRelease" -w '%{http_code}' "$base/InRelease") || rc=$?
   case "$rc:$http" in
-    0:200) verify_inrelease "$work/InRelease" "$work/Release" ;;
-    22:404) # Only a missing InRelease allows the detached signature, not a failed verification.
-      curl "${CURL_OPTS[@]}" -fsSLo "$work/Release" "$base/Release" || die "could not download Release"
-      curl "${CURL_OPTS[@]}" -fsSLo "$work/Release.gpg" "$base/Release.gpg" || die "could not download Release.gpg"
-      verify_detached_release "$work/Release.gpg" "$work/Release" ;;
+    0:200)
+      # Anthropic once published an InRelease that gpg calls BAD (December 2026) next to a good Release.gpg.
+      # Use Release.gpg only after that failure or a 404, under the same checks; if it fails too, show both errors.
+      # The verify functions run here with set -e off (inside if/||), so every step in them needs its own || die.
+      if ! why=$( (verify_inrelease "$work/InRelease" "$work/Release") 2>&1 ); then
+        why=${why##*error: }
+        why2=$( (fetch_detached_release "$work") 2>&1 ) || die "$why; Release.gpg: ${why2##*error: }"
+        echo "note: $why, so Release.gpg was checked instead: valid, signed by Anthropic's key" >&2
+      fi ;;
+    22:404) fetch_detached_release "$work" ;;
     *) die "could not download InRelease (HTTP $http, curl exit $rc)" ;;
   esac
 }
@@ -185,6 +204,14 @@ export PATH="$SHIM_DIR:\$PATH"
 # shows an "Add Keyboard Shortcuts" prompt that comes back for each profile. The shortcut never
 # fires on GNOME Wayland (anthropics/claude-code#89160), so skip the request there.
 case "\${XDG_CURRENT_DESKTOP:-}" in *GNOME*) set -- --disable-features=GlobalShortcutsPortal "\$@" ;; esac
+# On desktops it doesn't recognize (sway, Hyprland, niri, ...), the app turns on the GNOME keyring
+# by itself but then won't trust it, so the sign-in doesn't persist. Passing the switch ourselves
+# is what the app's own notice asks for. KDE picks KWallet itself, and the app also takes
+# KDE_FULL_SESSION for KDE when XDG_CURRENT_DESKTOP is empty.
+case "\${XDG_CURRENT_DESKTOP:-\${KDE_FULL_SESSION:+KDE}}" in
+  *KDE*) ;;
+  *) case " \$* " in *" --password-store="*) ;; *) set -- --password-store=gnome-libsecret "\$@" ;; esac ;;
+esac
 [ -n "\$profile" ] && set -- --user-data-dir="$CONFIG_HOME/Claude-\$profile" "\$@"
 exec "$APP_DIR/claude-desktop" "\$@"
 LAUNCHER
@@ -384,6 +411,8 @@ tray_hint() {
 our_launcher()      { grep -q claude-desktop-rpm "$BIN_DIR/claude-desktop"; }
 timer_on()          { systemctl --user is-active -q "$UNIT.timer"; }
 keyring_running()   { busctl --user status org.freedesktop.secrets; }
+# Running or D-Bus activatable both count; "list" shows activatable names without starting them.
+kwallet_reachable() { [[ $(busctl --user list --no-legend) == *org.kde.kwalletd[56][[:space:]]* ]]; }
 in_kvm_group()      { id -nG "$USER" | grep -qw kvm; }
 has_virtiofsd()     { [ -x /usr/libexec/virtiofsd ] || command -v virtiofsd; }
 # Releases up to 1.1.2 replaced edk2-ovmf's relative link with this absolute one.
@@ -442,8 +471,15 @@ cmd_doctor() {
     probe "tray icon (AppIndicator extension on)" "tray icon hidden: GNOME needs the AppIndicator extension" \
       "$(tray_fix)" tray_on_gnome
   fi
-  probe "keyring (sign-in is saved)" "no keyring: you will sign in on every launch" \
-    "sudo $PKG install gnome-keyring (or use KDE Wallet on Plasma), then unlock it" keyring_running
+  # On KDE the app waits on KWallet over D-Bus, so without it the window stays black (#47).
+  # Same KDE test as the launcher: KDE_FULL_SESSION counts when XDG_CURRENT_DESKTOP is empty.
+  if [[ "${XDG_CURRENT_DESKTOP:-${KDE_FULL_SESSION:+KDE}}" == *KDE* ]]; then
+    probe "KDE Wallet (sign-in is saved)" "no KDE Wallet on the session bus: Claude can open to a black window" \
+      "sudo $PKG install $KWALLET_PKG, then log out and in; or start Claude with claude-desktop --password-store=basic (sign-in is then stored unencrypted)" kwallet_reachable
+  else
+    probe "keyring (sign-in is saved)" "no keyring: you will sign in on every launch" \
+      "sudo $PKG install gnome-keyring (or use KDE Wallet on Plasma), then unlock it" keyring_running
+  fi
   if [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
     probe "Quick Entry hotkey (GlobalShortcuts portal)" "Quick Entry hotkey needs the GlobalShortcuts portal on Wayland" \
       "$(shortcuts_fix)" has_shortcuts_portal
@@ -466,6 +502,65 @@ cmd_doctor() {
   probe "virtiofsd" "virtiofsd missing" "$0 cowork" has_virtiofsd
 
   if [ $bad = 0 ]; then echo "All good."; else echo "Fix the warnings above, then restart Claude."; fi
+}
+
+# Scrub what a pasted report must not carry: home paths, emails, IDs and tokens, secret-looking
+# key=value pairs, URL queries and fragments. Atomic desktops link /home to /var/home, so both go.
+redact() {
+  sed -E "s#/(var/)?home/${USER:-$(id -un)}#~#g; s|$HOME|~|g; s/[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}/<email>/g;
+    s/([A-Za-z_]*(token|code|secret|password|auth)[A-Za-z_]*=)[^ ,'\"&)]+/\1<redacted>/Ig;
+    s|(https?://[^ #]*)#[^ '\"]*|\1#<fragment>|g;
+    s/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g;
+    s/[A-Za-z0-9+\/=_-]{32,}/<id>/g; s/\?[^ '\"]*/?<query>/g"
+}
+
+# The narrowed PATH (server flag) skips the launcher's xdg-open; only `links` covers it.
+narrowed_path() {
+  local p
+  for p in $(pgrep -f "^$APP_DIR/claude-desktop" || true); do
+    tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q '^CLAUDE_DESKTOP_NARROWED_PATH=' && return 0
+  done
+  return 1
+}
+
+# doctor --report: one Markdown block for a bug report. Reads no file in ~/.config/Claude but the app log.
+cmd_report() {
+  local applog="$CONFIG_HOME/Claude/logs/main.log" narrowed="Claude not running"
+  app_running && { narrowed=off; narrowed_path && narrowed=on; }
+  echo "<details><summary>claude-desktop-rpm doctor --report</summary>"
+  echo
+  echo "<!-- Paths, emails, IDs and URL queries are scrubbed. The log can still name your plugins and MCP servers: read it before you post. -->"
+  echo '```text'
+  # shellcheck disable=SC1091 # the running system's file
+  echo "OS:         $( (. /etc/os-release; echo "$PRETTY_NAME ($ID $VERSION_ID${VARIANT_ID:+, $VARIANT_ID})") 2>/dev/null || echo unknown)"
+  echo "Kernel:     $(uname -r) $(uname -m)"
+  echo "Desktop:    ${XDG_CURRENT_DESKTOP:-unknown} on ${XDG_SESSION_TYPE:-unknown}"
+  echo "Packages:   $(for p in rpm-ostree dnf zypper; do command -v "$p" >/dev/null && printf '%s ' "$p"; done)"
+  echo "Script:     sha256 $(sha256sum < "${BASH_SOURCE[0]}" | cut -c1-16)"
+  echo "App:        $(installed_version), $(cmd_auto_update)"
+  echo "Browser:    $(xdg-settings get default-web-browser 2>/dev/null || echo unknown)"
+  echo "Narrowed PATH: $narrowed"
+  if command -v lspci >/dev/null; then
+    echo "GPU:"
+    lspci -k 2>/dev/null | grep -A3 -E 'VGA|3D|Display' | grep -E 'VGA|3D|Display|driver in use' | sed -E 's/^\s*/  /' || true
+  fi
+  echo
+  cmd_doctor | redact
+  echo
+  echo "App log (last errors, warnings and sign-in steps):"
+  if [ -r "$applog" ]; then
+    # Collapse runs of the same message so one noisy warning can't push the rest out.
+    grep -E '\[(error|warn)\]|second-instance|Using system browser' "$applog" | awk '
+      { m = $0; sub(/^[0-9-]+ [0-9:]+ /, "", m) }
+      m == prev { n++; next }
+      { if (n) print "  (repeated " n + 1 " times)"; n = 0; prev = m; print }
+      END { if (n) print "  (repeated " n + 1 " times)" }' | tail -n 25 | redact || true
+  else
+    echo "  no log at ${applog/#$HOME/\~}"
+  fi
+  echo '```'
+  echo
+  echo "</details>"
 }
 
 # The xdg-open that \`links\` puts in /usr/local/bin. It changes nothing for other programs.
@@ -600,12 +695,12 @@ case "${1:-}" in
   install|update) cmd_install "${2:-}" ;;
   apply-staged)   cmd_apply_staged ;;
   auto-update)    cmd_auto_update "${2:-}" ;;
-  doctor)         cmd_doctor ;;
+  doctor)         if [ "${2:-}" = --report ]; then cmd_report; else cmd_doctor; fi ;;
   cowork)         cmd_cowork ;;
   links)          cmd_links ;;
   profile)        cmd_profile "${2:-}" "${3:-}" ;;
   uninstall)      cmd_uninstall ;;
   self-update)    cmd_self_update ;;
   version)        echo "installed: $(installed_version)" ;;
-  *) echo "usage: $0 {install|update [--force]|auto-update [on|off]|doctor|cowork|links|profile [add|remove NAME]|self-update|uninstall|version}"; exit 1 ;;
+  *) echo "usage: $0 {install|update [--force]|auto-update [on|off]|doctor [--report]|cowork|links|profile [add|remove NAME]|self-update|uninstall|version}"; exit 1 ;;
 esac

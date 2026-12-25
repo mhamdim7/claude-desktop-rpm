@@ -7,6 +7,35 @@ All notable changes to claude-desktop-rpm. The format follows [Keep a Changelog]
 ### Added
 - dnf mode, in `claude-desktop-dnf.sh`. `setup` builds a signed RPM from Anthropic's verified `.deb` into a repository on your computer, so Claude updates come with `dnf upgrade` and GNOME Software like any other package. A locked-down system service under its own account checks for new releases every 6 hours. Only that account can write the repository or use the signing key, which never leaves the computer. The app's files are unmodified. `status` shows the built and installed versions, and `remove` undoes all of it. It is opt-in, and the default `~/.local` install is unchanged.
 
+## [1.5.1] - 2026-12-25
+
+### Added
+- The guide says to log out or reboot once if Claude is missing from the menu or tray on Cinnamon right after installing ([#15](https://github.com/ajithakdev/claude-desktop-rpm/issues/15)).
+
+### Changed
+- While Anthropic's `InRelease` file has a broken signature, `install` and `update` now say that `Release.gpg` was checked instead and is valid. The old line, "warning: InRelease signature check failed; trying Release.gpg", read like a failure although the update was verified ([#57](https://github.com/ajithakdev/claude-desktop-rpm/pull/57)).
+
+### Fixed
+- `install` and `update` could stop with "Release.gpg signature check failed" when they ran while Anthropic was publishing, because `Release` and `Release.gpg` are uploaded one after the other. The script now fetches the pair up to 3 times, each time with the full signature check, and then says to try again in a few minutes ([#40](https://github.com/ajithakdev/claude-desktop-rpm/issues/40)).
+- The README no longer says that Anthropic has announced support for other distributions; its docs list only Debian-based ones.
+
+## [1.5.0] - 2026-12-24
+
+### Added
+- `doctor` on KDE Plasma checks that KWallet (`kwalletd6` or `kwalletd5`) is running or can be started on the session bus. Without it Claude can open to a black window while it waits on the wallet, so `doctor` now warns and suggests installing KWallet or starting Claude with `--password-store=basic` ([#47](https://github.com/ajithakdev/claude-desktop-rpm/issues/47)).
+- A canary workflow runs the script's repository checks against Anthropic's repo every 3 hours and alerts the maintainer through ntfy and a `canary` issue when an install would fail, so upstream changes like [#35](https://github.com/ajithakdev/claude-desktop-rpm/issues/35) are caught before users report them ([#39](https://github.com/ajithakdev/claude-desktop-rpm/issues/39)).
+- `doctor --report` prints one block to paste into a bug report: OS, desktop, GPU, versions, the doctor checks, whether Claude runs with the narrowed PATH, and the app log's recent errors, warnings and sign-in steps. Home paths, emails, IDs, tokens and URL queries are scrubbed. The bug report form asks for it (#25).
+- The guide covers proxies and strict firewalls: the hosts to allow, `https_proxy` for commands and for the daily timer, and what the timer does while offline ([#23](https://github.com/ajithakdev/claude-desktop-rpm/issues/23)).
+
+### Fixed
+- On sway, Hyprland and other desktops Electron doesn't recognize, Claude warned "With no system keyring" and signed you out on every restart although a keyring ran. The launcher now passes `--password-store=gnome-libsecret` everywhere but KDE. Where gnome-keyring is installed but locked or not yet created, Claude may now ask once to unlock or create the keyring ([#46](https://github.com/ajithakdev/claude-desktop-rpm/pull/46)).
+- openSUSE setup instructions and the missing-tools hint now include `gawk`, which provides `awk` on fresh Tumbleweed containers ([#41](https://github.com/ajithakdev/claude-desktop-rpm/issues/41)).
+
+## [1.4.1] - 2026-12-19
+
+### Fixed
+- Install and update stopped with "InRelease signature check failed" when Anthropic's repository published an `InRelease` that gpg calls BAD, although its `Release.gpg` was good. After a failed `InRelease` the script now tries `Release` with `Release.gpg`, with the same pinned key, date and checksum checks, and shows both errors if that fails too ([#49](https://github.com/ajithakdev/claude-desktop-rpm/issues/49)).
+
 ## [1.4.0] - 2026-12-05
 
 ### Added
@@ -124,7 +153,10 @@ Security release (#7). To upgrade from 1.1.0, download the new script and run `.
 ### Changed
 - Renamed from claude-desktop-fedora. The script is now `claude-desktop-rpm.sh`.
 
-[Unreleased]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.4.1...v1.5.0
+[1.4.1]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/ajithakdev/claude-desktop-rpm/compare/v1.2.0...v1.3.0
